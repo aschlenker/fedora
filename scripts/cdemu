@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root=$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")
+if [[ ! -d "${root}" ]]; then exit 1; fi
+
+# shellcheck source=include/utils
+source "${root}/include/utils"
+
+require_non_root
+
+main() {
+	# shellcheck disable=SC2310
+	if secure_boot_enabled; then
+		prompt_user "Setup Secure Boot? (recommended)" run_secureboot
+		echo ""
+	fi
+
+	prompt_user "Install CDEmu?" run_cdemu
+	echo ""
+
+	prompt_reboot
+	echo ""
+}
+
+# https://rpmfusion.org/Howto/Secure%20Boot
+run_secureboot() {
+	setup_secureboot
+}
+
+run_cdemu() {
+	warn_secureboot_module "CDEmu kernel module"
+
+	sudo dnf -y copr enable rok/cdemu
+	sudo dnf -y install kernel-devel
+	sudo dnf -y install cdemu-daemon
+	sudo dnf -y install cdemu-client
+
+	add_reboot_reason "load the CDEmu kernel module"
+}
+
+main "$@"

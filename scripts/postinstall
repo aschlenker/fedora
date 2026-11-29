@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root=$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")
+if [[ ! -d "${root}" ]]; then exit 1; fi
+
+# shellcheck source=include/utils
+source "${root}/include/utils"
+
+require_non_root
+
+main() {
+	prompt_user "Update Fedora? (recommended)" run_update
+	echo ""
+
+	prompt_user "Setup Git?" run_git
+	echo ""
+
+	prompt_user "Install MS Edit?" run_msedit
+	echo ""
+	prompt_user "Install VSCode?" run_vscode
+	echo ""
+
+	prompt_user "Install Multimedia Codecs? (recommended)" run_codecs
+	echo ""
+
+	prompt_user "Setup Flathub? (recommended)" run_flathub
+	echo ""
+	prompt_user "Setup AppImages? (recommended)" run_appimages
+	echo ""
+
+	prompt_user "Install Homebrew?" run_homebrew
+	echo ""
+	prompt_user "Install Distrobox?" run_distrobox
+	echo ""
+	prompt_user "Enable Podman?" run_podman
+	echo ""
+
+	prompt_user "Install System Apps? (recommended)" run_system_apps
+	echo ""
+
+	prompt_user "Install Gaming Apps?" run_gaming_apps
+	echo ""
+	prompt_user "Install Gaming Tools?" run_gaming_tools
+	echo ""
+
+	prompt_user "Install Virtualization?" run_virtualization
+	echo ""
+
+	prompt_reboot
+	echo ""
+}
+
+run_update() {
+	sudo dnf -y upgrade --refresh
+
+	add_reboot_reason "apply system updates"
+}
+
+run_git() {
+	sudo dnf -y install git-credential-libsecret git-credential-oauth
+
+	# exits with code 5 when no helper is configured yet.
+	git config --global --unset-all credential.helper || true
+
+	git config --global --add credential.helper "cache --timeout 21600" # six hours
+	git config --global --add credential.helper /usr/libexec/git-core/git-credential-libsecret
+	git config --global --add credential.helper oauth
+}
+
+# https://github.com/microsoft/edit
+run_msedit() {
+	local version="2.0.0"
+	local arch
+	local platform="linux-gnu"
+	local tarball
+	local machine
+	machine=$(uname -m)
+
+	case "${machine}" in
+	aarch64)
+		arch="aarch64"
+		;;
+	x86_64)
+		arch="x86_64"
+		;;
+	*)
+		echo "Unsupported architecture: ${machine}" >&2
+		return 1
+		;;
+	esac
+
+	tarball="edit-${version}-${arch}-${platform}.tar.gz"
+
+	wget -nv "https://github.com/microsoft/edit/releases/download/v${version}/${tarball}"
+	tar -tzf "${tarball}" >/dev/null # valid .tar.gz?
+	tar -xzf "${tarball}"
+	sudo mv edit /usr/local/bin/
+	sudo chmod +x /usr/local/bin/edit
+	rm -f "${tarball}"
+}
+
+# https://code.visualstudio.com/docs/setup/linux
+run_vscode() {
+	sudo rpm --import https://packages.microsoft.com/keys/microsoft.asc &&
+		echo -e "[code]\nname=Visual Studio Code\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\nenabled=1\nautorefresh=1\ntype=rpm-md\ngpgcheck=1\ngpgkey=https://packages.microsoft.com/keys/microsoft.asc" | sudo tee /etc/yum.repos.d/vscode.repo >/dev/null
+
+	sudo dnf -y install code
+
+	# Fix for "Error while installing extension X: Signature verification failed with 'UnknownError' error."
+	sudo dnf -y install 'libssl.so.3()(64bit)'
+}
+
+# https://rpmfusion.org/Howto/Multimedia
+run_codecs() {
+	install_rpmfusion
+
+	sudo dnf -y swap ffmpeg-free ffmpeg --allowerasing
+
+	sudo dnf -y install @multimedia --setopt="install_weak_deps=False" --exclude=PackageKit-gstreamer-plugin
+
+	sudo dnf -y install rpmfusion-free-release-tainted
+	sudo dnf -y install libdvdcss
+}
+
+# https://flathub.org/en/setup/Fedora
+run_flathub() {
+	setup_flathub
+}
+
+run_appimages() {
+	sudo dnf -y install fuse fuse-libs fuse3
+}
+
+# https://brew.sh/
+run_homebrew() {
+	sudo dnf -y group install development-tools
+
+	local installer
+	installer=$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)
+
+	NONINTERACTIVE=1 /bin/bash -c "${installer}"
+
+	# shellcheck disable=SC2016
+	if ! grep -Fq 'eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv bash)"' "${HOME}/.bashrc"; then
+		echo >>"${HOME}/.bashrc"
+		echo 'eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv bash)"' >>"${HOME}/.bashrc"
+	fi
+
+	local script
+	script=$(/home/linuxbrew/.linuxbrew/bin/brew shellenv bash)
+	eval "${script}"
+}
+
+# https://distrobox.it/#installation
+run_distrobox() {
+	curl -fsSL https://raw.githubusercontent.com/89luca89/distrobox/main/install | sudo sh
+}
+
+run_podman() {
+	systemctl --user enable podman.socket
+	systemctl --user start podman.socket
+}
+
+run_system_apps() {
+	setup_flathub
+
+	flatpak install --noninteractive --assumeyes flathub com.github.tchx84.Flatseal
+	flatpak install --noninteractive --assumeyes flathub io.github.flattool.Warehouse
+	flatpak install --noninteractive --assumeyes flathub io.github.kolunmi.Bazaar
+
+	flatpak install --noninteractive --assumeyes flathub it.mijorus.gearlever
+
+	if [[ "${XDG_CURRENT_DESKTOP:-}" = *GNOME* ]]; then
+		flatpak install --noninteractive --assumeyes flathub com.mattjakeman.ExtensionManager
+	fi
+}
+
+run_gaming_apps() {
+	setup_flathub
+	install_rpmfusion
+
+	# https://docs.fedoraproject.org/en-US/gaming/proton/
+	sudo dnf -y install steam
+
+	flatpak install --noninteractive --assumeyes flathub com.vysp3r.ProtonPlus
+
+	# https://github.com/Faugus/faugus-launcher
+	sudo dnf -y copr enable faugus/faugus-launcher
+	sudo dnf -y --refresh install faugus-launcher
+}
+
+run_gaming_tools() {
+	sudo dnf -y install dosbox-staging
+
+	# https://copr.fedorainfracloud.org/coprs/vulongm/gamescope-git/
+	sudo dnf -y copr enable vulongm/gamescope-git
+	sudo dnf -y --refresh install gamescope
+
+	sudo dnf -y install bubblewrap firejail
+}
+
+# https://docs.fedoraproject.org/en-US/quick-docs/virtualization-getting-started/
+run_virtualization() {
+	local virt_manager_pkgs=(
+		edk2-ovmf
+		edk2-tools
+		guestfs-tools
+		libvirt
+		libvirt-nss
+		qemu
+		qemu-char-spice
+		qemu-device-display-virtio-gpu
+		qemu-device-display-virtio-vga
+		qemu-device-usb-redirect
+		qemu-img
+		qemu-kvm
+		qemu-system-x86-core
+		qemu-user-binfmt
+		qemu-user-static
+		swtpm
+		swtpm-tools
+		virt-manager
+		virt-v2v
+	)
+	sudo dnf -y --setopt=install_weak_deps=False install "${virt_manager_pkgs[@]}"
+
+	sudo systemctl start libvirtd
+	sudo systemctl enable libvirtd
+
+	sudo usermod -aG libvirt "${USER}"
+	if [[ ! -d /var/lib/swtpm-localca ]]; then
+		sudo mkdir /var/lib/swtpm-localca
+	fi
+	if id -u tss >/dev/null 2>&1; then
+		sudo chown tss /var/lib/swtpm-localca
+	else
+		echo "Warning: user tss not found"
+	fi
+	sudo restorecon -rv /var/lib/libvirt
+	sudo restorecon -rv /var/log/libvirt
+
+	add_reboot_reason "apply changes to user account"
+}
+
+main "$@"

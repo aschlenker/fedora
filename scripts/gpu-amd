@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root=$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")
+if [[ ! -d "${root}" ]]; then exit 1; fi
+
+# shellcheck source=include/utils
+source "${root}/include/utils"
+
+require_non_root
+
+main() {
+	prompt_user "Install Hardware Accelerated Codecs? (recommended)" run_accel
+	echo ""
+	prompt_user "Install ROCm?" run_rocm
+	echo ""
+}
+
+# https://rpmfusion.org/Howto/Multimedia
+run_accel() {
+	install_rpmfusion
+
+	sudo dnf -y install mesa-va-drivers-freeworld
+	sudo dnf -y swap mesa-vulkan-drivers{,-freeworld}
+
+	sudo dnf -y install mesa-va-drivers-freeworld.i686
+	sudo dnf -y swap mesa-vulkan-drivers{,-freeworld}.i686
+}
+
+run_rocm() {
+	local rocm_pkgs
+	rocm_pkgs=(
+		rocm-hip
+		rocm-opencl
+		rocm-clinfo
+		rocm-smi
+	)
+	sudo dnf -y remove mesa-libOpenCL # incompatible
+	sudo dnf -y install "${rocm_pkgs[@]}"
+}
+
+main "$@"

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root=$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")
+if [[ ! -d "${root}" ]]; then exit 1; fi
+
+# shellcheck source=include/utils
+source "${root}/include/utils"
+
+require_non_root
+
+main() {
+	prompt_user "Install Hardware Accelerated Codecs? (recommended)" run_accel
+	echo ""
+}
+
+# https://rpmfusion.org/Howto/Multimedia
+run_accel() {
+	install_rpmfusion
+
+	sudo dnf -y install intel-media-driver
+}
+
+main "$@"
