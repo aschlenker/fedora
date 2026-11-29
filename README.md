@@ -1,6 +1,6 @@
 # Fedora
 
-Scripts to setup a fresh Fedora install to bring it in line with my custom [Bazzite](https://github.com/aschlenker/bazzite-build) images.
+Scripts to setup a fresh Fedora install to bring it in line with my custom [Bazzite](https://github.com/aschlenker/bazzite-build) images. Unlike the custom Bazzite images, this project can use CDEmu even with Secure Boot enabled.
 
 ## Usage
 
