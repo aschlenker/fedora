@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+require_non_root() {
+	if [[ "${EUID}" -eq 0 ]]; then
+		echo "Do not run this script as root." >&2
+		exit 1
+	fi
+}
+
+prompt_user() {
+	local msg=${1}
+	local fn=${2}
+
+	while true; do
+		read -r -p "${msg} [y/n/a]: " yn
+		case ${yn} in
+		[Yy]*)
+			"${fn}"
+			break
+			;;
+		[Nn]*)
+			echo "Skipping."
+			break
+			;;
+		[Aa]*)
+			echo "Aborting script."
+			exit 1
+			;;
+		*)
+			echo "Please answer yes, no or abort."
+			;;
+		esac
+	done
+}
+
+reboot_reasons=()
+
+add_reboot_reason() {
+	reboot_reasons+=("${1}")
+}
+
+prompt_reboot() {
+	local reason
+
+	if [[ ${#reboot_reasons[@]} -eq 0 ]]; then
+		return 0
+	fi
+
+	echo "A reboot is required to:"
+	for reason in "${reboot_reasons[@]}"; do
+		echo "  - ${reason}"
+	done
+	echo ""
+	prompt_user "Reboot now?" run_reboot
+}
+
+run_reboot() {
+	sudo systemctl reboot
+}
+
+# https://rpmfusion.org/Configuration
+install_rpmfusion() {
+	local release
+	release=$(rpm -E %fedora)
+
+	sudo dnf -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${release}.noarch.rpm"
+	sudo dnf -y install "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${release}.noarch.rpm"
+
+	sudo dnf -y update @core
+}
+
+# https://flathub.org/en/setup/Fedora
+setup_flathub() {
+	sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+}
+
+secure_boot_enabled() {
+	command -v mokutil >/dev/null 2>&1 || return 1
+	mokutil --sb-state 2>/dev/null | grep -qi "SecureBoot enabled"
+}
+
+akmods_key_state() {
+	local key="/etc/pki/akmods/certs/public_key.der"
+	local output
+
+	command -v mokutil >/dev/null 2>&1 || return 0
+	sudo test -f "${key}" || return 0 # root-only directory
+
+	# mokutil exits 0 when the key is NOT enrolled
+	output=$(sudo mokutil --test-key "${key}" || true)
+	if [[ "${output}" = *"is already enrolled"* ]]; then
+		echo "enrolled"
+	elif [[ "${output}" = *"already in the enrollment request"* ]]; then
+		echo "pending"
+	fi
+}
+
+akmods_key_enrolled() {
+	local state
+	state=$(akmods_key_state)
+
+	[[ "${state}" == "enrolled" ]]
+}
+
+warn_secureboot_module() {
+	local module=${1}
+
+	# shellcheck disable=SC2310
+	if secure_boot_enabled && ! akmods_key_enrolled; then
+		echo ""
+		echo "Warning: Secure Boot is enabled, but the akmods signing key is not enrolled."
+		echo "The ${module} will not load until you run \"Setup Secure Boot?\","
+		echo "reboot and enroll the key at the MOK Manager screen."
+		echo ""
+	fi
+}
+
+# https://rpmfusion.org/Howto/Secure%20Boot
+setup_secureboot() {
+	local state
+
+	sudo dnf -y install kmodtool akmods mokutil openssl
+
+	state=$(akmods_key_state)
+	if [[ "${state}" == "enrolled" ]]; then
+		echo ""
+		echo "The akmods signing key is already enrolled."
+		echo "You only need this step again after a firmware (BIOS/UEFI) update,"
+		echo "because such updates can erase the enrolled keys."
+		return 0
+	fi
+
+	if [[ "${state}" == "pending" ]]; then
+		echo ""
+		echo "The akmods signing key is already waiting to be enrolled."
+		echo "Reboot and choose \"Enroll MOK\" in the blue MOK Manager screen."
+
+		add_reboot_reason "enroll the akmods signing key in the MOK Manager"
+		return 0
+	fi
+
+	sudo kmodgenca -a
+
+	echo ""
+	echo "mokutil will now ask you to set a one-time password."
+	echo "Keep it short and simple; you will type it once at the next boot."
+	echo ""
+
+	sudo mokutil --import /etc/pki/akmods/certs/public_key.der
+
+	echo ""
+	echo "At the next boot, choose \"Enroll MOK\" in the blue MOK Manager screen"
+	echo "and enter the password you just set. Until then, signed kernel modules"
+	echo "(such as the NVIDIA driver) cannot load."
+	echo ""
+	echo "After a firmware (BIOS/UEFI) update, the enrolled keys may be erased."
+	echo "If Secure Boot rejects kernel modules afterwards, re-run this step."
+
+	add_reboot_reason "enroll the akmods signing key in the MOK Manager"
+}

@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root=$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")
+if [[ ! -d "${root}" ]]; then exit 1; fi
+
+# shellcheck source=include/utils
+source "${root}/include/utils"
+
+require_non_root
+
+main() {
+	prompt_user "Debloat Fedora?" run_debloat
+	echo ""
+}
+
+run_debloat() {
+	case "${XDG_CURRENT_DESKTOP:-}" in
+	*KDE*)
+		# Development
+		sudo dnf -y remove kdebugsettings
+
+		# Graphics
+		sudo dnf -y remove kolourpaint
+
+		# Games
+		sudo dnf -y remove kmahjongg kmines kpat
+
+		# Internet
+		sudo dnf -y remove akregator neochat kde-connect krfb krdc
+
+		# Multimedia
+		sudo dnf -y remove dragon elisa-player kamoso
+		sudo dnf -y install haruna
+
+		# Office
+		sudo dnf -y remove 'libreoffice*'
+		sudo dnf -y remove kmail kaddressbook korganizer
+
+		# Utils
+		sudo dnf -y remove kleopatra kmouth qrca kwrite
+		sudo dnf -y install kate
+
+		sudo dnf -y autoremove
+
+		kbuildsycoca6
+		;;
+	*GNOME*)
+		# Main
+		local remove_pkgs=(
+			gnome-contacts
+			gnome-weather
+			gnome-clocks
+			gnome-maps
+			snapshot
+			gnome-boxes
+			gnome-characters
+			gnome-connections
+			gnome-tour
+			yelp
+			gnome-calendar
+		)
+		sudo dnf -y remove "${remove_pkgs[@]}"
+		sudo dnf -y remove 'libreoffice*'
+
+		# Utilities
+		sudo dnf -y remove decibels showtime
+		sudo dnf -y install celluloid
+
+		sudo dnf -y autoremove
+
+		sudo update-desktop-database
+		;;
+	*)
+		echo "Unsupported desktop!" >&2
+		return 1
+		;;
+	esac
+}
+
+main "$@"

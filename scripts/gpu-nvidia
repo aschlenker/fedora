@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root=$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")
+if [[ ! -d "${root}" ]]; then exit 1; fi
+
+# shellcheck source=include/utils
+source "${root}/include/utils"
+
+require_non_root
+
+main() {
+	# shellcheck disable=SC2310
+	if secure_boot_enabled; then
+		prompt_user "Setup Secure Boot? (recommended)" run_secureboot
+		echo ""
+	fi
+
+	prompt_user "Install NVIDIA Driver? (recommended)" run_driver
+	echo ""
+
+	prompt_user "Install Hardware Accelerated Codecs? (recommended)" run_accel
+	echo ""
+
+	prompt_reboot
+	echo ""
+}
+
+run_secureboot() {
+	setup_secureboot
+}
+
+# https://rpmfusion.org/Howto/NVIDIA
+run_driver() {
+	install_rpmfusion
+
+	warn_secureboot_module "NVIDIA kernel module"
+
+	sudo dnf -y install akmod-nvidia
+	sudo dnf -y install xorg-x11-drv-nvidia-cuda
+
+	sudo dnf -y mark user akmod-nvidia
+
+	echo ""
+	echo "Building the NVIDIA kernel module. This can take several minutes."
+
+	sudo akmods --force || true
+
+	version=$(modinfo -F version nvidia 2>/dev/null || true)
+	if [[ -z "${version}" ]]; then
+		echo ""
+		echo "Warning: the NVIDIA kernel module is not ready yet."
+		echo "Check the log in /var/cache/akmods/nvidia/ and run \"sudo akmods --force\"."
+		echo ""
+		return 0
+	fi
+
+	echo ""
+	echo "NVIDIA kernel module ${version} is ready."
+
+	add_reboot_reason "load the NVIDIA kernel module"
+}
+
+# https://rpmfusion.org/Howto/Multimedia
+run_accel() {
+	install_rpmfusion
+
+	sudo dnf -y install libva-nvidia-driver.{i686,x86_64}
+}
+
+main "$@"
