@@ -1,0 +1,48 @@
+name: Check
+
+on:
+    push:
+        branches:
+            - main
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v7
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 26
+
+            - name: Check formatting with Prettier
+              run: npx --yes prettier@3.10.1 --check .
+
+            - name: Install shfmt
+              env:
+                  SHFMT_VERSION: 3.14.1
+              run: |
+                  curl -sSfL -o shfmt "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
+                  sudo install -m 0755 shfmt /usr/local/bin/shfmt
+
+            - name: Check shell formatting with shfmt
+              run: shfmt -l -d include scripts
+
+            - name: Install ShellCheck
+              env:
+                  SHELLCHECK_VERSION: 0.11.0
+              run: |
+                  curl -sSfL -o shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+                  tar -xJf shellcheck.tar.xz
+                  sudo install -m 0755 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
+
+            - name: Check shell scripts with ShellCheck
+              run: |
+                  shellcheck -x -s bash -o all include/*
+                  shellcheck -x -s bash -o all scripts/*
