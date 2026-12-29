@@ -166,13 +166,16 @@ run_podman() {
 run_system_apps() {
 	setup_flathub
 
+	flatpak install --noninteractive --assumeyes flathub io.github.kolunmi.Bazaar
 	flatpak install --noninteractive --assumeyes flathub com.github.tchx84.Flatseal
 	flatpak install --noninteractive --assumeyes flathub io.github.flattool.Warehouse
-	flatpak install --noninteractive --assumeyes flathub io.github.kolunmi.Bazaar
 
-	flatpak install --noninteractive --assumeyes flathub it.mijorus.gearlever
+	if [[ "${XDG_CURRENT_DESKTOP:-}" = *KDE* ]]; then
+		flatpak install --noninteractive --assumeyes flathub io.github.DenysMb.Kontainer
+	fi
 
 	if [[ "${XDG_CURRENT_DESKTOP:-}" = *GNOME* ]]; then
+		flatpak install --noninteractive --assumeyes flathub com.ranfdev.DistroShelf
 		flatpak install --noninteractive --assumeyes flathub com.mattjakeman.ExtensionManager
 	fi
 }
@@ -185,6 +188,7 @@ run_gaming_apps() {
 	sudo dnf -y install steam
 
 	flatpak install --noninteractive --assumeyes flathub com.vysp3r.ProtonPlus
+	flatpak install --noninteractive --assumeyes flathub com.github.Matoking.protontricks
 
 	# https://github.com/Faugus/faugus-launcher
 	sudo dnf -y copr enable faugus/faugus-launcher
