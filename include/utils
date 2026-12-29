@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+shopt -s inherit_errexit
 
 require_non_root() {
 	if [[ "${EUID}" -eq 0 ]]; then
@@ -77,8 +78,11 @@ setup_flathub() {
 }
 
 secure_boot_enabled() {
+	local output
+
 	command -v mokutil >/dev/null 2>&1 || return 1
-	mokutil --sb-state 2>/dev/null | grep -qi "SecureBoot enabled"
+	output=$(mokutil --sb-state 2>/dev/null || true)
+	grep -qi "SecureBoot enabled" <<<"${output}"
 }
 
 akmods_key_state() {
@@ -90,9 +94,9 @@ akmods_key_state() {
 
 	# mokutil exits 0 when the key is NOT enrolled
 	output=$(sudo mokutil --test-key "${key}" || true)
-	if [[ "${output}" = *"is already enrolled"* ]]; then
+	if [[ "${output}" == *"is already enrolled"* ]]; then
 		echo "enrolled"
-	elif [[ "${output}" = *"already in the enrollment request"* ]]; then
+	elif [[ "${output}" == *"already in the enrollment request"* ]]; then
 		echo "pending"
 	fi
 }
